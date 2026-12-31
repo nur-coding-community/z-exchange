@@ -1,0 +1,738 @@
+// codeForge Item Exchange Platform: ERD (SRS v1.1 + judges' feedback)
+// Paste this whole file into https://dbdiagram.io
+// Triggers and views are not drawable in DBML: see packages/db/migrations.
+
+Enum "account_status" {
+  "active"
+  "suspended"
+  "deleted"
+}
+
+Enum "account_type" {
+  "user"
+  "admin"
+}
+
+Enum "exchange_status" {
+  "in_progress"
+  "completed"
+  "cancelled"
+}
+
+Enum "failure_reason" {
+  "not_available"
+  "ownership_mismatch"
+  "already_committed"
+}
+
+Enum "image_check_status" {
+  "queued"
+  "running"
+  "succeeded"
+  "failed"
+}
+
+Enum "image_check_type" {
+  "ai_generated"
+  "prohibited_content"
+}
+
+Enum "image_moderation_status" {
+  "pending"
+  "approved"
+  "flagged"
+  "rejected"
+}
+
+Enum "image_verdict" {
+  "pass"
+  "review"
+  "fail"
+}
+
+Enum "item_condition" {
+  "new"
+  "like_new"
+  "good"
+  "fair"
+  "poor"
+}
+
+Enum "listing_status" {
+  "draft"
+  "available"
+  "pending"
+  "exchanged"
+  "removed"
+}
+
+Enum "meeting_status" {
+  "proposed"
+  "confirmed"
+  "declined"
+}
+
+Enum "offer_side" {
+  "initiator"
+  "counterpart"
+}
+
+Enum "offer_status" {
+  "awaiting_response"
+  "accepted"
+  "rejected"
+  "cancelled"
+  "failed"
+  "expired"
+}
+
+Enum "payment_status" {
+  "pending"
+  "succeeded"
+  "failed"
+  "cancelled"
+}
+
+Enum "report_status" {
+  "open"
+  "in_review"
+  "resolved"
+  "dismissed"
+}
+
+Enum "review_decision" {
+  "approved"
+  "rejected"
+}
+
+Enum "revision_status" {
+  "awaiting_response"
+  "superseded"
+  "accepted"
+  "rejected"
+  "cancelled"
+  "failed"
+  "expired"
+}
+
+Enum "subscription_kind" {
+  "trial"
+  "paid"
+}
+
+Enum "subscription_status" {
+  "pending_payment"
+  "active"
+  "expired"
+  "cancelled"
+}
+
+Enum "token_purpose" {
+  "email_verification"
+  "password_reset"
+}
+
+Table "auth_tokens" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "user_id" uuid [not null]
+  "purpose" token_purpose [not null]
+  "token_hash" text [unique, not null]
+  "expires_at" timestamptz [not null]
+  "used_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    user_id [type: btree, name: "auth_tokens_user_idx"]
+  }
+}
+
+Table "sessions" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "user_id" uuid [not null]
+  "token_hash" text [unique, not null]
+  "expires_at" timestamptz [not null]
+  "revoked_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    user_id [type: btree, name: "sessions_user_idx"]
+  }
+}
+
+Table "users" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "email" varchar(254) [not null]
+  "password_hash" text [not null]
+  "display_name" varchar(80) [not null]
+  "bio" varchar(500)
+  "area" varchar(120)
+  "phone" varchar(20)
+  "photo_key" text
+  "account_type" account_type [not null, default: 'user']
+  "status" account_status [not null, default: 'active']
+  "email_verified_at" timestamptz
+  "failed_login_count" int4 [not null, default: 0]
+  "locked_until" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (id, account_type) [type: btree, unique, name: "users_id_account_type_uq"]
+  }
+}
+
+Table "admin_role_assignments" {
+  "user_id" uuid [not null]
+  "account_type" account_type [not null, check: `account_type = 'admin'::account_type`, default: 'admin']
+  "role_id" uuid [not null]
+  "assigned_by" uuid
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (user_id, role_id) [pk, type: btree, name: "admin_role_assignments_user_id_role_id_pk"]
+    role_id [type: btree, name: "assignments_role_idx"]
+  }
+}
+
+Table "admin_role_permissions" {
+  "role_id" uuid [not null]
+  "permission_key" varchar(60) [not null]
+
+  Indexes {
+    (role_id, permission_key) [pk, type: btree, name: "admin_role_permissions_role_id_permission_key_pk"]
+  }
+}
+
+Table "admin_roles" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "name" varchar(60) [not null]
+  "description" varchar(300)
+  "is_system" bool [not null, default: false, note: 'unique only where true (one system role)']
+  "is_active" bool [not null, default: true]
+  "created_by" uuid
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "permissions" {
+  "key" varchar(60) [pk, not null]
+  "description" varchar(200) [not null]
+}
+
+Table "listing_plans" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "name" varchar(80) [unique, not null]
+  "price" numeric(12,2) [not null]
+  "currency" bpchar(3) [not null, default: 'ETB']
+  "duration_days" int4 [not null]
+  "listing_allowance" int4 [not null]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Checks {
+    `(price >= (0)::numeric) AND (duration_days > 0) AND (listing_allowance >= 0)` [name: 'plans_values']
+  }
+}
+
+Table "payment_transactions" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "subscription_id" uuid [not null, note: 'unique only where status = succeeded']
+  "provider" varchar(30) [not null, default: 'telebirr']
+  "provider_reference" varchar(120) [not null]
+  "amount" numeric(12,2) [not null, check: `amount > (0)::numeric`]
+  "currency" bpchar(3) [not null, default: 'ETB']
+  "status" payment_status [not null, default: 'pending']
+  "verification_details" jsonb
+  "verified_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Checks {
+    `(status <> 'succeeded'::payment_status) OR (verified_at IS NOT NULL)` [name: 'payments_verified']
+  }
+
+  Indexes {
+    (provider, provider_reference) [type: btree, unique, name: "payments_provider_reference_uq"]
+  }
+}
+
+Table "subscriptions" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "user_id" uuid [not null, note: 'unique only where kind = trial (one trial per user)']
+  "plan_id" uuid
+  "kind" subscription_kind [not null]
+  "status" subscription_status [not null]
+  "listing_allowance" int4
+  "price" numeric(12,2)
+  "currency" char(3)
+  "listings_used" int4 [not null, default: 0]
+  "starts_at" timestamptz
+  "expires_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Checks {
+    `(kind = 'paid'::subscription_kind) = (plan_id IS NOT NULL)` [name: 'subscriptions_plan']
+    `(listings_used >= 0) AND ((listing_allowance IS NULL) OR (listings_used <= listing_allowance))` [name: 'subscriptions_usage']
+    `(expires_at IS NULL) OR (starts_at IS NULL) OR (expires_at > starts_at)` [name: 'subscriptions_dates']
+  }
+
+  Indexes {
+    (id, user_id) [type: btree, unique, name: "subscriptions_id_user_uq"]
+    (user_id, status) [type: btree, name: "subscriptions_user_idx"]
+  }
+}
+
+Table "categories" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "name" varchar(80) [not null]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+}
+
+Table "exchange_preferences" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "listing_id" uuid [not null, note: 'also unique (listing_id, lower(item_type)) where item_type is set']
+  "category_id" uuid
+  "item_type" varchar(80) [check: `(item_type IS NULL) OR (length(TRIM(BOTH FROM item_type)) > 0)`]
+  "priority" int4 [not null, check: `priority >= 1`]
+
+  Checks {
+    `(category_id IS NULL) <> (item_type IS NULL)` [name: 'preferences_one_target']
+  }
+
+  Indexes {
+    (listing_id, category_id) [type: btree, unique, name: "preferences_category_uq", note: 'PARTIAL: WHERE (category_id IS NOT NULL)']
+    (listing_id, priority) [type: btree, unique, name: "preferences_priority_uq"]
+  }
+}
+
+Table "listings" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "owner_id" uuid [not null]
+  "category_id" uuid [not null]
+  "title" varchar(120) [not null]
+  "description" text [not null]
+  "condition" item_condition [not null]
+  "location_area" varchar(120)
+  "status" listing_status [not null, default: 'draft']
+  "subscription_id" uuid
+  "published_at" timestamptz
+  "removed_by" uuid
+  "removal_reason" varchar(300)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Checks {
+    `(status <> ALL (ARRAY['available'::listing_status, 'pending'::listing_status, 'exchanged'::listing_status])) OR ((published_at IS NOT NULL) AND (subscription_id IS NOT NULL))` [name: 'listings_published']
+    `(status <> 'removed'::listing_status) OR (removed_by IS NOT NULL)` [name: 'listings_removed']
+  }
+
+  Indexes {
+    (id, owner_id) [type: btree, unique, name: "listings_id_owner_uq"]
+    (status, category_id, published_at) [type: btree, name: "listings_browse_idx"]
+    (owner_id, status) [type: btree, name: "listings_owner_idx"]
+  }
+}
+
+Table "image_checks" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "image_id" uuid [not null]
+  "check_type" image_check_type [not null]
+  "status" image_check_status [not null, default: 'queued']
+  "verdict" image_verdict
+  "confidence" numeric(5,4) [check: `(confidence IS NULL) OR ((confidence >= (0)::numeric) AND (confidence <= (1)::numeric))`]
+  "provider" varchar(60) [not null]
+  "model_version" varchar(60)
+  "details" jsonb
+  "error_message" text
+  "created_at" timestamptz [not null, default: `now()`]
+  "completed_at" timestamptz
+
+  Checks {
+    `(status = 'succeeded'::image_check_status) = (verdict IS NOT NULL)` [name: 'checks_verdict']
+  }
+
+  Indexes {
+    (image_id, created_at) [type: btree, name: "checks_image_idx"]
+    created_at [type: btree, name: "checks_queue_idx", note: 'PARTIAL: WHERE (status = \'queued\'::image_check_status)']
+  }
+}
+
+Table "image_reviews" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "image_id" uuid [not null]
+  "reviewer_id" uuid [not null]
+  "decision" review_decision [not null]
+  "reason" varchar(300) [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    image_id [type: btree, name: "reviews_image_idx"]
+  }
+}
+
+Table "listing_images" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "listing_id" uuid [not null]
+  "storage_key" text [unique, not null]
+  "mime_type" varchar(40) [not null, check: `(mime_type)::text = ANY ((ARRAY['image/jpeg'::character varying, 'image/png'::character varying, 'image/webp'::character varying])::text[])`]
+  "size_bytes" int4 [not null, check: `size_bytes > 0`]
+  "sha256" bpchar(64) [not null]
+  "display_order" int4 [not null, default: 0]
+  "view" photo_view [not null, default: 'other']
+  "moderation_status" image_moderation_status [not null, default: 'pending']
+  "removed_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    sha256 [type: btree, name: "images_hash_idx"]
+    (listing_id, display_order) [type: btree, name: "images_listing_idx"]
+  }
+}
+
+Table "exchange_offers" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "initiator_id" uuid [not null]
+  "counterpart_id" uuid [not null]
+  "target_listing_id" uuid [not null]
+  "status" offer_status [not null, default: 'awaiting_response']
+  "latest_revision_number" int4 [not null, default: 1]
+  "expires_at" timestamptz
+  "closed_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Checks {
+    `initiator_id <> counterpart_id` [name: 'offers_no_self']
+  }
+
+  Indexes {
+    (initiator_id, counterpart_id, target_listing_id) [type: btree, unique, name: "offers_one_active_uq", note: 'PARTIAL: WHERE (status = \'awaiting_response\'::offer_status)']
+    (counterpart_id, status) [type: btree, name: "offers_counterpart_idx"]
+    (initiator_id, status) [type: btree, name: "offers_initiator_idx"]
+  }
+}
+
+Table "offer_acceptance_failures" {
+  "revision_id" uuid [not null]
+  "listing_id" uuid [not null]
+  "reason" failure_reason [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (revision_id, listing_id) [pk, type: btree, name: "offer_acceptance_failures_revision_id_listing_id_pk"]
+  }
+}
+
+Table "offer_items" {
+  "revision_id" uuid [not null]
+  "listing_id" uuid [not null]
+  "owner_id" uuid [not null]
+  "side" offer_side [not null]
+
+  Indexes {
+    (revision_id, listing_id) [pk, type: btree, name: "offer_items_revision_id_listing_id_pk"]
+    listing_id [type: btree, name: "offer_items_listing_idx"]
+  }
+}
+
+Table "offer_revisions" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "offer_id" uuid [not null, note: 'unique only where status = awaiting_response']
+  "revision_number" int4 [not null, check: `revision_number >= 1`]
+  "created_by" uuid [not null]
+  "message" varchar(1000)
+  "status" revision_status [not null, default: 'awaiting_response']
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (id, offer_id) [type: btree, unique, name: "revisions_id_offer_uq"]
+    (offer_id, revision_number) [type: btree, unique, name: "revisions_offer_number_uq"]
+  }
+}
+
+Table "offer_status_history" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "offer_id" uuid [not null]
+  "revision_id" uuid
+  "old_status" revision_status
+  "new_status" revision_status [not null]
+  "actor_id" uuid
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (offer_id, created_at) [type: btree, name: "offer_history_offer_idx"]
+  }
+}
+
+Table "exchange_commitments" {
+  "exchange_id" uuid [not null]
+  "listing_id" uuid [not null, note: 'unique only where released_at IS NULL (no double commitment)']
+  "released_at" timestamptz
+
+  Indexes {
+    (exchange_id, listing_id) [pk, type: btree, name: "exchange_commitments_exchange_id_listing_id_pk"]
+  }
+}
+
+Table "exchange_status_history" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "exchange_id" uuid [not null]
+  "old_status" exchange_status
+  "new_status" exchange_status [not null]
+  "actor_id" uuid
+  "note" varchar(500)
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (exchange_id, created_at) [type: btree, name: "exchange_history_idx"]
+  }
+}
+
+Table "exchanges" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "offer_id" uuid [unique, not null]
+  "accepted_revision_id" uuid [unique, not null]
+  "status" exchange_status [not null, default: 'in_progress']
+  "initiator_confirmed_at" timestamptz
+  "counterpart_confirmed_at" timestamptz
+  "completed_at" timestamptz
+  "cancelled_by" uuid
+  "cancellation_reason" varchar(500)
+  "cancelled_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Checks {
+    `(status <> 'completed'::exchange_status) OR ((initiator_confirmed_at IS NOT NULL) AND (counterpart_confirmed_at IS NOT NULL) AND (completed_at IS NOT NULL))` [name: 'exchanges_completed']
+    `(status <> 'cancelled'::exchange_status) OR ((cancelled_by IS NOT NULL) AND (cancellation_reason IS NOT NULL) AND (cancelled_at IS NOT NULL))` [name: 'exchanges_cancelled']
+  }
+}
+
+Table "meeting_proposals" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "exchange_id" uuid [not null]
+  "proposed_by" uuid [not null]
+  "meet_at" timestamptz [not null]
+  "location" varchar(200) [not null]
+  "status" meeting_status [not null, default: 'proposed']
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    exchange_id [type: btree, name: "meetings_exchange_idx"]
+  }
+}
+
+Table "audit_logs" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "actor_id" uuid
+  "action" varchar(80) [not null]
+  "permission_key" varchar(60)
+  "target_type" varchar(40) [not null]
+  "target_id" uuid
+  "reason" varchar(500)
+  "context" jsonb
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (actor_id, created_at) [type: btree, name: "audit_actor_idx"]
+    (target_type, target_id) [type: btree, name: "audit_target_idx"]
+  }
+}
+
+Table "notifications" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "recipient_id" uuid [not null]
+  "type" varchar(60) [not null]
+  "payload" jsonb [not null, default: `'{}'`]
+  "offer_id" uuid
+  "exchange_id" uuid
+  "listing_id" uuid
+  "read_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (recipient_id, created_at) [type: btree, name: "notifications_recipient_idx"]
+    recipient_id [type: btree, name: "notifications_unread_idx", note: 'PARTIAL: WHERE (read_at IS NULL)']
+  }
+}
+
+Table "user_reports" {
+  "id" uuid [pk, not null, default: `gen_random_uuid()`]
+  "reporter_id" uuid [not null]
+  "listing_id" uuid
+  "reported_user_id" uuid
+  "exchange_id" uuid
+  "category" varchar(60) [not null]
+  "description" text [not null]
+  "status" report_status [not null, default: 'open']
+  "resolution" text
+  "resolved_by" uuid
+  "resolved_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Checks {
+    `num_nonnulls(listing_id, reported_user_id, exchange_id) = 1` [name: 'reports_target']
+  }
+
+  Indexes {
+    (status, created_at) [type: btree, name: "reports_status_idx"]
+  }
+}
+
+Ref "admin_role_assignments_assigned_by_users_id_fk":"users"."id" < "admin_role_assignments"."assigned_by"
+
+Ref "admin_role_assignments_role_id_admin_roles_id_fk":"admin_roles"."id" < "admin_role_assignments"."role_id"
+
+Ref "assignments_admin_user_fk":"users".("account_type", "id") < "admin_role_assignments".("account_type", "user_id")
+
+Ref "admin_role_permissions_permission_key_permissions_key_fk":"permissions"."key" < "admin_role_permissions"."permission_key"
+
+Ref "admin_role_permissions_role_id_admin_roles_id_fk":"admin_roles"."id" < "admin_role_permissions"."role_id" [delete: cascade]
+
+Ref "admin_roles_created_by_users_id_fk":"users"."id" < "admin_roles"."created_by"
+
+Ref "audit_logs_actor_id_users_id_fk":"users"."id" < "audit_logs"."actor_id"
+
+Ref "auth_tokens_user_id_users_id_fk":"users"."id" < "auth_tokens"."user_id" [delete: cascade]
+
+Ref "exchange_commitments_exchange_id_exchanges_id_fk":"exchanges"."id" < "exchange_commitments"."exchange_id"
+
+Ref "exchange_commitments_listing_id_listings_id_fk":"listings"."id" < "exchange_commitments"."listing_id"
+
+Ref "exchange_offers_counterpart_id_users_id_fk":"users"."id" < "exchange_offers"."counterpart_id"
+
+Ref "exchange_offers_initiator_id_users_id_fk":"users"."id" < "exchange_offers"."initiator_id"
+
+Ref "offers_latest_revision_fk":"offer_revisions".("offer_id", "revision_number") < "exchange_offers".("id", "latest_revision_number")
+
+Ref "offers_target_owned_by_counterpart_fk":"listings".("id", "owner_id") < "exchange_offers".("target_listing_id", "counterpart_id")
+
+Ref "exchange_preferences_category_id_categories_id_fk":"categories"."id" < "exchange_preferences"."category_id"
+
+Ref "exchange_preferences_listing_id_listings_id_fk":"listings"."id" < "exchange_preferences"."listing_id" [delete: cascade]
+
+Ref "exchange_status_history_actor_id_users_id_fk":"users"."id" < "exchange_status_history"."actor_id"
+
+Ref "exchange_status_history_exchange_id_exchanges_id_fk":"exchanges"."id" < "exchange_status_history"."exchange_id"
+
+Ref "exchanges_cancelled_by_users_id_fk":"users"."id" < "exchanges"."cancelled_by"
+
+Ref "exchanges_offer_id_exchange_offers_id_fk":"exchange_offers"."id" < "exchanges"."offer_id"
+
+Ref "exchanges_revision_of_offer_fk":"offer_revisions".("id", "offer_id") < "exchanges".("accepted_revision_id", "offer_id")
+
+Ref "image_checks_image_id_listing_images_id_fk":"listing_images"."id" < "image_checks"."image_id"
+
+Ref "image_reviews_image_id_listing_images_id_fk":"listing_images"."id" < "image_reviews"."image_id"
+
+Ref "image_reviews_reviewer_id_users_id_fk":"users"."id" < "image_reviews"."reviewer_id"
+
+Ref "listing_images_listing_id_listings_id_fk":"listings"."id" < "listing_images"."listing_id"
+
+Ref "listings_category_id_categories_id_fk":"categories"."id" < "listings"."category_id"
+
+Ref "listings_own_subscription_fk":"subscriptions".("id", "user_id") < "listings".("subscription_id", "owner_id")
+
+Ref "listings_owner_id_users_id_fk":"users"."id" < "listings"."owner_id"
+
+Ref "listings_removed_by_users_id_fk":"users"."id" < "listings"."removed_by"
+
+Ref "meeting_proposals_exchange_id_exchanges_id_fk":"exchanges"."id" < "meeting_proposals"."exchange_id"
+
+Ref "meeting_proposals_proposed_by_users_id_fk":"users"."id" < "meeting_proposals"."proposed_by"
+
+Ref "notifications_exchange_id_exchanges_id_fk":"exchanges"."id" < "notifications"."exchange_id"
+
+Ref "notifications_listing_id_listings_id_fk":"listings"."id" < "notifications"."listing_id"
+
+Ref "notifications_offer_id_exchange_offers_id_fk":"exchange_offers"."id" < "notifications"."offer_id"
+
+Ref "notifications_recipient_id_users_id_fk":"users"."id" < "notifications"."recipient_id"
+
+Ref "failures_offer_item_fk":"offer_items".("listing_id", "revision_id") < "offer_acceptance_failures".("listing_id", "revision_id")
+
+Ref "offer_items_listing_owner_fk":"listings".("id", "owner_id") < "offer_items".("listing_id", "owner_id")
+
+Ref "offer_items_revision_id_offer_revisions_id_fk":"offer_revisions"."id" < "offer_items"."revision_id"
+
+Ref "offer_revisions_created_by_users_id_fk":"users"."id" < "offer_revisions"."created_by"
+
+Ref "offer_revisions_offer_id_exchange_offers_id_fk":"exchange_offers"."id" < "offer_revisions"."offer_id"
+
+Ref "offer_history_revision_fk":"offer_revisions".("id", "offer_id") < "offer_status_history".("revision_id", "offer_id")
+
+Ref "offer_status_history_actor_id_users_id_fk":"users"."id" < "offer_status_history"."actor_id"
+
+Ref "offer_status_history_offer_id_exchange_offers_id_fk":"exchange_offers"."id" < "offer_status_history"."offer_id"
+
+Ref "payment_transactions_subscription_id_subscriptions_id_fk":"subscriptions"."id" < "payment_transactions"."subscription_id"
+
+Ref "sessions_user_id_users_id_fk":"users"."id" < "sessions"."user_id" [delete: cascade]
+
+Ref "subscriptions_plan_id_listing_plans_id_fk":"listing_plans"."id" < "subscriptions"."plan_id"
+
+Ref "subscriptions_user_id_users_id_fk":"users"."id" < "subscriptions"."user_id"
+
+Ref "user_reports_exchange_id_exchanges_id_fk":"exchanges"."id" < "user_reports"."exchange_id"
+
+Ref "user_reports_listing_id_listings_id_fk":"listings"."id" < "user_reports"."listing_id"
+
+Ref "user_reports_reported_user_id_users_id_fk":"users"."id" < "user_reports"."reported_user_id"
+
+Ref "user_reports_reporter_id_users_id_fk":"users"."id" < "user_reports"."reporter_id"
+
+Ref "user_reports_resolved_by_users_id_fk":"users"."id" < "user_reports"."resolved_by"
+
+TableGroup Accounts_and_Admin {
+  users
+  sessions
+  auth_tokens
+  admin_roles
+  permissions
+  admin_role_permissions
+  admin_role_assignments
+}
+
+TableGroup Catalog_and_AI_Photos {
+  categories
+  listings
+  exchange_preferences
+  listing_images
+  image_checks
+  image_reviews
+}
+
+TableGroup Negotiation {
+  exchange_offers
+  offer_revisions
+  offer_items
+  offer_acceptance_failures
+  offer_status_history
+}
+
+TableGroup Exchange {
+  exchanges
+  exchange_commitments
+  meeting_proposals
+  exchange_status_history
+}
+
+TableGroup Billing {
+  listing_plans
+  subscriptions
+  payment_transactions
+}
+
+TableGroup Operations {
+  notifications
+  user_reports
+  audit_logs
+}
+
+Enum "photo_view" {
+  "front"
+  "back"
+  "other"
+}

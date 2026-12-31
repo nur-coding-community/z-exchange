@@ -1,0 +1,9 @@
+{
+  "name": "codeforge",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @codeforge/api dev",
+    "db:migrate": "pnpm --filter @codeforge/db db:migrate",
+    "db:generate": "pnpm --filter @codeforge/db db:generate"
+  }
+}
